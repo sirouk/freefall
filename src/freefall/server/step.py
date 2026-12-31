@@ -67,6 +67,7 @@ def _usable(s, frame) -> bool:
     return (
         s.frame_hold(frame) is None
         and s.fresh_after is None
+        and s.step_pending_cmd is None
         and type(windows) is int
         and windows == 1
         and type(scale) in (int, float)
@@ -162,7 +163,6 @@ class Step:
     connected: Callable[[], bool]
     sent_seq: int | None = None
     sent_ts: float | None = None
-    finished_ts: float | None = None
 
     def claim(self, s) -> bool:
         """After the gate's last await and immediately before computer.commands."""
@@ -177,7 +177,22 @@ class Step:
         self.sent_seq = frame.seq
         self.sent_ts = frame.meta["client_ts"]
         s.step_used_seq = frame.seq
+        if self.before.mode != "dry-run":
+            # A disconnect or timeout can leave input in flight. No sequence
+            # number or elapsed delay alone establishes when it finished.
+            s.step_pending_cmd = s.cmd_id
         return True
+
+    def note_result(self, s, reply):
+        """Preserve the completion boundary independently of visual proof or success."""
+        if self.before.mode == "dry-run" or not isinstance(reply, dict):
+            return
+        at, finished = reply.get("at"), reply.get("_step_finished")
+        if not all(type(t) in (float, int) and math.isfinite(t) for t in (at, finished)):
+            return
+        if self.sent_ts <= at <= finished:
+            s.step_after = finished
+            s.step_pending_cmd = None
 
     def interrupted(self):
         return _receipt("uncertain" if self.sent_seq is not None else "refused")
@@ -195,24 +210,14 @@ class Step:
         if not brain.acted:
             return _receipt("uncertain")
         _, ack = brain.acted[-1]
-        if ack.error:
-            return _receipt("uncertain")
-        # An old JPEG can arrive after the ack. Require a trusted capture
-        # timestamp on the same client clock as the acknowledged input, even
-        # on a later observation after this request's feedback timeout.
-        at = ack.posted_client_t
-        finished = self.finished_ts
-        timed = at is not None and finished is not None and self.sent_ts <= at <= finished
-        if self.before.mode != "dry-run" and timed:
-            s.step_after = finished
-        if ack.unconfirmed or ack.unverified:
+        if ack.error or ack.unconfirmed or ack.unverified:
             return _receipt("uncertain")
         if self.before.mode == "dry-run":
             return _receipt("dry-run")
-        if not timed:
+        if s.step_pending_cmd is not None:
             return _receipt("acknowledged")
         await s.ring.wait_for(
-            lambda f: f.seq > self.sent_seq and f.meta.get("captured", -1) > finished,
+            lambda f: f.seq > self.sent_seq and f.meta.get("captured", -1) > s.step_after,
             min(s.cfg.app_response_timeout_s, 3.0),
         )
         latest = s.ring.newest()
@@ -241,6 +246,8 @@ async def control(s, req, reader, sole_client):
         peek = req.get("peek", False)
         if set(req) - {"op", "peek"} or type(peek) is not bool:
             raise ValueError("observe_step accepts only an optional boolean peek")
+        if s.step_pending_cmd is not None:
+            raise ValueError("input completion time unavailable, reconnect the app")
         if s.status == "Paused" or s.frames_held is not None:
             raise ValueError("private screen frame unavailable")
         # A supervisor can check the heartbeat without superseding the last

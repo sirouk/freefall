@@ -527,7 +527,8 @@ class Session:
         self.sent_cmd_id = None  # the last cmd_id sent in computer.commands (dispatch.py)
         self.step_observation = None  # one-use local control guard (server.step)
         self.step_used_seq = -1
-        self.step_after = None  # input time on the client's capture clock
+        self.step_pending_cmd = None  # sent, no verified completion time yet
+        self.step_after = None  # completion time on the client's capture clock
         self.pending = {}
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
@@ -1363,9 +1364,10 @@ class Session:
                     # session sent: skip it, keep the others (public #1226).
                     current = getattr(self, "cmd_id", None)
                     if current is not None and isinstance(r, dict) and r.get("cmd_id") == current:
-                        if self.step_observation is not None:
+                        if self.step_pending_cmd == current:
                             # The result's at can be the first event of a drag.
-                            # The app stamps the envelope after the last one.
+                            # Keep the envelope time even if a window change
+                            # invalidated the observation while input was in flight.
                             r = dict(r, _step_finished=event.get("ts"))
                         self.resolve(current, r)
             case "confirm.reply":

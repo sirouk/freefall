@@ -176,6 +176,12 @@ pending approval. A disconnect after dispatch can leave the result unknown.
   comparison alone cannot establish which action caused a change or whether
   the intended task succeeded. Without such an image, `visual` is
   `unavailable` and `observation` is `null`.
+* A window change during input can invalidate the picture. If the client
+  confirmed when input ended, `observe_step` can resume with a single-window
+  capture taken after that time. A missing result or inconsistent timestamps
+  leave completion unknown. Both ordinary and heartbeat observations then
+  return `input completion time unavailable, reconnect the app`. Reconnect the
+  private client and review a new image before considering any further input.
 * Other statuses are `dry-run` (simulated), `stale` or `refused` (no dispatch),
   and `uncertain` (an input may have occurred). Re-observe before deciding
   what to do. Never replay an input automatically after a timeout, error,

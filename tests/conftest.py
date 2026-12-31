@@ -9,6 +9,8 @@ and Linux: help wanted) on the public repo. Fix the cause, then delete the line.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
+from tempfile import mkdtemp
 
 import pytest
 
@@ -86,13 +88,20 @@ def _quick_early_done_looks(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(done_proof, "FRESH_FRAME_S", 0.05)
 
 
+@pytest.fixture(scope="session")
+def _isolation_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    # Numbered pytest folders scan all siblings. Keep the three private
+    # directories per case out of that scan and inside pytest's cleanup tree.
+    return tmp_path_factory.mktemp("env")
+
+
 @pytest.fixture(autouse=True)
-def _no_real_speech_models(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+def _no_real_speech_models(_isolation_root: Path, monkeypatch: pytest.MonkeyPatch):
     """Push to talk falls back to a speech model downloaded on this computer:
     tests never see the real models folder, or a developer's downloaded model
     would answer where the test expects an error. Tests that need one set
     FREEFALL_MODELS_DIR themselves."""
-    monkeypatch.setenv("FREEFALL_MODELS_DIR", str(tmp_path_factory.mktemp("speech-models")))
+    monkeypatch.setenv("FREEFALL_MODELS_DIR", mkdtemp(prefix="speech-", dir=_isolation_root))
 
 
 @pytest.fixture(autouse=True)
@@ -149,22 +158,22 @@ WARMED: list[str] = []
 
 
 @pytest.fixture(autouse=True)
-def _acting_lock_per_test(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+def _acting_lock_per_test(_isolation_root: Path, monkeypatch: pytest.MonkeyPatch):
     """A live brain takes the acting lock (safety/acting.py): each test gets
     its own, never the one in the real home folder."""
     from freefall.safety import acting
 
-    path = tmp_path_factory.mktemp("acting") / acting.FILE_NAME
+    path = Path(mkdtemp(prefix="lock-", dir=_isolation_root)) / acting.FILE_NAME
     monkeypatch.setattr(acting, "lock_path", lambda: path)
 
 
 @pytest.fixture(autouse=True)
-def _no_installed_freefall_app(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+def _no_installed_freefall_app(_isolation_root: Path, monkeypatch: pytest.MonkeyPatch):
     """`freefall doctor` looks for Freefall.app and its readiness.json: each test
     sees an empty home and no /Applications copy, never this computer's."""
     from freefall import app_status
 
-    home = tmp_path_factory.mktemp("app-home")
+    home = Path(mkdtemp(prefix="home-", dir=_isolation_root))
     monkeypatch.setattr(app_status, "APP_PLACES", (home / "Applications/Freefall.app",))
     real_check = app_status.check
     monkeypatch.setattr(app_status, "check", lambda home_=None, now=None: real_check(home_ or home, now))

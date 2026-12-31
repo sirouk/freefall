@@ -21,7 +21,7 @@ echo probe >> probes
 [ "$(wc -l < probes)" -ge "${READY_AFTER:-999}" ]
 """,
         "usr/bin/freefall-linux": 'echo "$@" > client.args',
-        "sleep": "exit 0",
+        "sleep": 'echo "$1" >> waits',
     }.items():
         exe = tmp_path / name
         exe.parent.mkdir(parents=True, exist_ok=True)
@@ -58,8 +58,12 @@ def test_client_waits_when_the_line_still_means_the_default_brain(launcher, monk
 
 
 def test_client_timeout_gives_recovery_without_starting_a_brain(launcher):
-    result = subprocess.run([launcher, "client", "--fake"], capture_output=True, text=True, timeout=10)
+    # The simulated clock counts sleeps. Leave the wall timeout as a guard
+    # against hangs, independent of how long 101 process launches take.
+    result = subprocess.run([launcher, "client", "--fake"], capture_output=True, text=True, timeout=60)
     assert result.returncode == 1
+    assert Path("probes").read_text().splitlines() == ["probe"] * 101
+    assert Path("waits").read_text().splitlines() == ["0.1"] * 100
     assert "127.0.0.1:8765" in result.stderr and "freefall brain" in result.stderr
     assert not Path("client.args").exists() and not Path("started").exists()
 

@@ -551,6 +551,8 @@ class WireSink(Executor):
             return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
         s.sent_cmd_id = s.cmd_id
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
+        if self.step is not None:
+            self.step.note_result(s, reply)
         if reply is None:
             # Sent, and the app never answered: it may have run. The planner is
             # told that, not "it failed", so it checks the screen instead of
@@ -592,10 +594,6 @@ class WireSink(Executor):
         client_t = (
             float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) and math.isfinite(at) else None
         )
-        if self.step is not None:
-            finished = reply.get("_step_finished")
-            if type(finished) in (float, int) and math.isfinite(finished):
-                self.step.finished_ts = finished
         observed = reply.get("observed")
         # The clipboard text after the agent's own copy chord: never left in `observed`.
         copied = take_copied_text(cmd.verb, observed)

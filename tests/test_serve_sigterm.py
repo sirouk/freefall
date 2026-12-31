@@ -459,3 +459,26 @@ def test_a_send_the_app_never_takes_does_not_hold_the_shutdown(monkeypatch, brai
     store, took, hard = stalled_app_shutdown(monkeypatch, brain_env, then=flood)
     assert not hard, f"the shutdown ran into its hard stop ({took:.2f} s)"
     assert store < took
+
+
+def test_close_is_bounded_even_when_writing_the_close_frame_stalls(monkeypatch, brain_env):
+    # A large send may fit in the OS buffer. Stall only the close frame's
+    # drain, independent of the host's TCP buffer size.
+    stalled = False
+
+    def block_close(session):
+        drain = session.ws.drain
+
+        async def slow_drain():
+            nonlocal stalled
+            if session.ws.protocol.close_sent is not None:
+                stalled = True
+                await asyncio.sleep(6)
+            await drain()
+
+        monkeypatch.setattr(session.ws, "drain", slow_drain)
+
+    store, took, hard = stalled_app_shutdown(monkeypatch, brain_env, then=block_close)
+    assert stalled
+    assert not hard, f"closing a paused writer ran into the hard stop ({took:.2f} s)"
+    assert store < took

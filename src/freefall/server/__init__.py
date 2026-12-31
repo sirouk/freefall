@@ -25,6 +25,7 @@ import tempfile
 from http import HTTPStatus
 from pathlib import Path
 
+from websockets.asyncio.server import ServerConnection
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
@@ -510,6 +511,18 @@ def _all_interfaces(host: str | None) -> bool:
 CLOSE_HANDSHAKE_S = 1.0  # see serve(): fits the shutdown in cli.SHUTDOWN_GRACE_S
 
 
+class _AppConnection(ServerConnection):
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        # websockets 15 waits for the close frame to drain before enforcing
+        # close_timeout. A full send buffer must share the same deadline.
+        try:
+            async with asyncio.timeout(self.close_timeout):
+                await super().close(code, reason)
+        except TimeoutError:
+            self.transport.abort()
+            await self.wait_closed()
+
+
 async def serve(host, port, cfg, on_listening=None, allow_remote=False):
     check_serve_host(host, port, allow_remote)
     # Off loopback, every connection proves the token (check_serve_host
@@ -531,6 +544,7 @@ async def serve(host, port, cfg, on_listening=None, allow_remote=False):
         max_size=8 << 20,
         origins=[None],
         logger=ws_logger(),
+        create_connection=_AppConnection,
         close_timeout=CLOSE_HANDSHAKE_S,
         **ws_keepalive,
         **auth,

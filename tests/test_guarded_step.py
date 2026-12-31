@@ -120,6 +120,12 @@ def no_visual(status):
     return {"value": dict(status=status, observation=None, visual="unavailable")}
 
 
+async def needs_reconnect(control):
+    for peek in (True, False):
+        answer = await control("observe_step", peek=peek)
+        assert answer == {"error": "input completion time unavailable, reconnect the app"}
+
+
 @pytest.mark.parametrize("mode", ["dry-run", "background", "drive"])
 def test_one_step_returns_only_fresh_pixels_and_never_replays(monkeypatch, mode):
     async def run():
@@ -488,6 +494,41 @@ def test_feedback_requires_a_capture_after_the_last_event(monkeypatch, timing):
                 assert (await pending)["value"]["observation"]["seq"] == 3
             else:
                 assert await pending == no_visual("acknowledged")
+                if timing in {"missing", "inverted"}:
+                    # Neither the in-flight JPEG nor an arbitrary later one proves completion.
+                    await needs_reconnect(control)
+                    await picture(ws, 3, "blue", captured=3)
+                    await send(ws, "invalid")
+                    await until(ws, "error")
+                    await needs_reconnect(control)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", [{"windows": 2}, {"region": [21, 20, 64, 48]}])
+def test_losing_the_window_binding_preserves_the_input_cutoff(monkeypatch, change):
+    async def run():
+        async with brain(monkeypatch) as (url, path, control), client(url) as (ws, _):
+            await picture(ws)
+            before = (await control("observe_step"))["value"]
+            pending = asyncio.create_task(control("step", **expectation(before)))
+            command = await one_gesture(ws)
+            await picture(ws, 2, captured=1.4, **change)
+            await picture(ws, 3, "red", captured=1.5)
+            await result(ws, command, at=2, finished=2.2)
+            assert await pending == no_visual("acknowledged")
+            assert "error" in await control("observe_step", peek=True)
+            # A fresh capture after the completed gesture can be used again.
+            await picture(ws, 4, "blue", captured=2.3)
+            fresh = (await control("observe_step"))["value"]
+            assert fresh["seq"] == 4
+            assert await control("step", **expectation(before)) == no_visual("stale")
+            next_step = asyncio.create_task(control("step", **expectation(fresh, "move 21 22")))
+            second = await one_gesture(ws)
+            assert second["line"] == "move 21 22" and second["frame_seq"] == 4
+            await result(ws, second, at=3)
+            await picture(ws, 5, "blue", captured=3.1)
+            assert (await next_step)["value"]["visual"] == "unchanged"
 
     asyncio.run(run())
 
@@ -566,13 +607,20 @@ def test_no_ack_is_uncertain_and_consumes_the_frame(monkeypatch):
     monkeypatch.setattr(server.Session, "request", short_request)
 
     async def run():
-        async with brain(monkeypatch) as (url, path, control), client(url) as (ws, _):
-            await picture(ws)
-            step = expectation((await control("observe_step"))["value"])
-            pending = asyncio.create_task(control("step", **step))
-            await until(ws, "computer.commands")
-            assert await pending == no_visual("uncertain")
-            await until(ws, "computer.label.updated", label="Listening")
-            assert await control("step", **step) == no_visual("stale")
+        async with brain(monkeypatch) as (url, path, control):
+            async with client(url) as (ws, _):
+                await picture(ws)
+                step = expectation((await control("observe_step"))["value"])
+                pending = asyncio.create_task(control("step", **step))
+                await until(ws, "computer.commands")
+                assert await pending == no_visual("uncertain")
+                await until(ws, "computer.label.updated", label="Listening")
+                assert await control("step", **step) == no_visual("stale")
+                await picture(ws, 2, captured=3.0)
+                await needs_reconnect(control)
+            async with client(url) as (ws, session):
+                await picture(ws)
+                assert (await control("observe_step"))["value"]["session"] == session != step["session"]
+                assert await control("step", **step) == no_visual("stale")
 
     asyncio.run(run())
