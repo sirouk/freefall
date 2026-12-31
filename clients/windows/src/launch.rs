@@ -350,7 +350,13 @@ mod tests {
             &mut find,
             &mut folder,
             &mut start,
-            Duration::from_millis(30),
+            // A busy runner can take more than 30 ms to schedule the first
+            // poll. Only the missing-window test needs a short timeout.
+            if found_after_start {
+                OPEN_WAIT
+            } else {
+                Duration::from_millis(30)
+            },
             Duration::from_millis(1),
             &mut |n| notes.push(n),
         );
@@ -391,15 +397,15 @@ mod tests {
                 *started.borrow_mut() += 1;
                 Ok(())
             },
-            Duration::from_millis(30),
+            OPEN_WAIT,
             Duration::from_millis(1),
             &mut |_| {},
         );
         assert_eq!((got, *started.borrow()), (Ok(9), 1));
         assert_eq!(
-            asked.borrow()[..2],
-            ["CalculatorApp", "win32calc"],
-            "the asked name first"
+            asked.into_inner(),
+            ["CalculatorApp", "win32calc"].repeat(3),
+            "the requested name first, once before launch and twice to confirm the same window"
         );
         // Only Calculator has another name: Notepad never binds win32calc.
         assert!(launch_for("notepad", &win()).unwrap().also.is_empty());
@@ -444,7 +450,7 @@ mod tests {
             &mut find,
             &mut folder,
             &mut start,
-            Duration::from_millis(30),
+            OPEN_WAIT,
             Duration::from_millis(1),
             &mut |_| {},
         );
