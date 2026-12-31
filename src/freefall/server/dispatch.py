@@ -402,6 +402,7 @@ class WireSink(Executor):
         # its task types into (SessionBrain.keys_elsewhere); an open's result.
         self.keys_elsewhere = None
         self.before_send = None
+        self.step = None  # only for a single guarded local control action
         self.opened = lambda result: None
         # An `open "App"` the brain skipped because the table shows App in
         # front (Brain._already_in_front): keys go to App from now on
@@ -522,7 +523,7 @@ class WireSink(Executor):
                 item["ax_only"] = True
         if cmd.verb == "menu" and cmd.args.get("local_menu"):
             item["local_menu"] = True
-        if cmd.args.get("confirmed"):
+        if cmd.args.get("confirmed") and self.step is None:
             # The user said yes to this line: the client types into a
             # password field only then.
             item["confirmed"] = True
@@ -546,6 +547,8 @@ class WireSink(Executor):
             return ExecResult(cmd, error=s.held_message())
         if self.before_send is not None and (why := self.before_send(cmd)):
             return ExecResult(cmd, error=why)
+        if self.step is not None and not self.step.claim(s):
+            return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
         s.sent_cmd_id = s.cmd_id
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if reply is None:
@@ -555,12 +558,19 @@ class WireSink(Executor):
             return ExecResult(cmd, error=NO_ACKNOWLEDGEMENT)
         if not isinstance(reply, dict) or reply.get("ok") is not True:
             error = reply.get("error") if isinstance(reply, dict) else None
+            if self.step is not None:
+                # secure_field explicitly means the client posted no keys.
+                # Undo the gate's typed-line change without asking or retrying.
+                # The step still records dispatch and reports uncertainty.
+                if error == "secure_field":
+                    return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
+                return ExecResult(cmd, error="step_rejected")
             refused = ExecResult(cmd, error=error or "refused by the app")
             observed = reply.get("observed") if isinstance(reply, dict) else None
             if isinstance(observed, dict) and isinstance(observed.get("detail"), str):
                 refused.refusal_detail = observed["detail"][:200]
             return refused
-        if cmd.verb in MUTATING:
+        if cmd.verb in MUTATING and self.step is None:
             acked = s.clock.now()
             s.acted.append((acked, cmd.verb, cmd.raw))
             s.action_times.append(
@@ -582,6 +592,10 @@ class WireSink(Executor):
         client_t = (
             float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) and math.isfinite(at) else None
         )
+        if self.step is not None:
+            finished = reply.get("_step_finished")
+            if type(finished) in (float, int) and math.isfinite(finished):
+                self.step.finished_ts = finished
         observed = reply.get("observed")
         # The clipboard text after the agent's own copy chord: never left in `observed`.
         copied = take_copied_text(cmd.verb, observed)

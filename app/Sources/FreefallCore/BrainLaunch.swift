@@ -118,6 +118,12 @@ public enum BrainLaunch {
     /// it from its environment (public #958).
     public static let ownerTokenEnv = "FREEFALL_OWNER_TOKEN"
 
+    public static func validLocalOwner(token: String, url: URL) -> Bool {
+        guard token.utf8.count == 64, token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let port = url.port, (1024...65535).contains(port) else { return false }
+        return url.absoluteString == "ws://127.0.0.1:\(port)/v1/session"
+    }
+
     /// A fresh owner token for each brain the app starts: 32 random bytes
     /// as hex. The app sends it in session.create so the brain knows the
     /// session is the app that started it, the only client whose Drive

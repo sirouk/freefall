@@ -525,6 +525,9 @@ class Session:
         self._last_note_id = 0
         self.serial = 0
         self.sent_cmd_id = None  # the last cmd_id sent in computer.commands (dispatch.py)
+        self.step_observation = None  # one-use local control guard (server.step)
+        self.step_used_seq = -1
+        self.step_after = None  # input time on the client's capture clock
         self.pending = {}
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
@@ -1248,6 +1251,10 @@ class Session:
                         # The JPEG comes first: until this arrives, _settle
                         # cannot tell whether the frame says when it was captured.
                         f.meta["meta_received"] = True
+                        # Invalidate even a temporary move or extra target window
+                        # while a guarded approval is pending, including identical pixels.
+                        if self.step_observation and not self.step_observation.same_mapping(f):
+                            self.step_observation = None
                         # wait_for_frame_meta: a line waits for this mapping.
                         self._frame_meta_changed.set()
                 # Readers wake on a push; this frame may only match now that
@@ -1356,6 +1363,10 @@ class Session:
                     # session sent: skip it, keep the others (public #1226).
                     current = getattr(self, "cmd_id", None)
                     if current is not None and isinstance(r, dict) and r.get("cmd_id") == current:
+                        if self.step_observation is not None:
+                            # The result's at can be the first event of a drag.
+                            # The app stamps the envelope after the last one.
+                            r = dict(r, _step_finished=event.get("ts"))
                         self.resolve(current, r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
@@ -3066,6 +3077,7 @@ class Session:
         could not bound it: a cancelled gather still waits for its jobs.
         `reason`: why the task stopped, for its stop record."""
         self.stopping = True
+        self.step_observation = None
         try:
             cancelled = []
             tools = []

@@ -259,6 +259,15 @@ class Hub:
                     result = {"offline": True}
                 elif len(self.sessions) > 1:
                     raise ValueError("connect only one app for MCP control")
+                elif req.get("op") in ("observe_step", "step"):
+                    # Only this authenticated local channel. Never fall back to
+                    # Python capture or expose guarded actions to a planner.
+                    from .step import control
+
+                    session = next(iter(self.sessions))
+                    result = {"value": await control(session, req, reader, lambda: self.sessions == {session})}
+                    if reader.at_eof() or writer.is_closing():
+                        return
                 else:
                     result = {"value": await next(iter(self.sessions)).call(**req)}
             except ValueError as exc:

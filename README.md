@@ -430,6 +430,8 @@ Tools:
 
 Run `freefall serve` with the app connected and the MCP server drives the app through the same brain. With no app connected, it captures the screen itself and runs in dry-run only.
 
+For a supervised local integration, [guarded desktop steps](protocol/README.md#guarded-desktop-steps) bind one gesture to a private app image and return a separate input receipt and visual observation. Check `freefall --step-version` and `freefall-client --step-version` before starting. These operations use the brain's local control socket and require a connected owner app.
+
 ## Use any model
 
 | Provider string | Uses |

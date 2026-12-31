@@ -6,7 +6,7 @@ import FreefallCore
 //
 //   freefall-client connect [--brain URL] [--mode background|dry-run|drive|guide] [--target-app NAME] [--capture screen|app]
 //               [--confirmations on|off] [--fps 4] [--text "task"] [--overlay] [--drive-consent] [--once SECONDS]
-//               [--tts system|openai|off]
+//               [--tts system|openai|off] [--owner-bound]
 //               [--live [--live-provider gemini-live:gemini-4-live] [--speak]]
 //   freefall-client act [--mode ...] [--target-app NAME] LINE...      run lines locally (no brain)
 //   freefall-client ax --app NAME [--depth N]                         print the AX tree
@@ -27,7 +27,7 @@ struct Args {
 
     init(_ argv: [String]) {
         var i = 0
-        let flagNames: Set<String> = ["overlay", "drive-consent", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display", "live", "speak", "rect"]
+        let flagNames: Set<String> = ["overlay", "drive-consent", "owner-bound", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display", "live", "speak", "rect"]
         while i < argv.count {
             let a = argv[i]
             if a.hasPrefix("--") {
@@ -81,6 +81,8 @@ argv.removeFirst()
 let args = Args(argv)
 
 switch sub {
+case "--step-version":
+    print(1)
 case "ax":
     guard let app = args.app else { fail("ax needs --app") }
     Probe.dump(app: app, depth: Int(args.options["depth"] ?? "12") ?? 12)

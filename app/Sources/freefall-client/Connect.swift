@@ -44,6 +44,22 @@ enum Connect {
         }
         cfg.speakLive = args.flags.contains("speak")
         cfg.sendsMicrophone = false  // this client never opens the microphone (public #1182)
+        if args.flags.contains("owner-bound") {
+            // Match the menu app's mutual proof for a supervisor-launched private
+            // session. Never pass the per-launch secret on the command line.
+            guard let token = ProcessInfo.processInfo.environment[BrainLaunch.ownerTokenEnv],
+                  BrainLaunch.validLocalOwner(token: token, url: cfg.brainURL),
+                  cfg.isPrivate, cfg.captureEnabled, cfg.capture.cropToTarget,
+                  cfg.confirmations, cfg.autoConfirm == nil, cfg.interruptOnUserInput == true,
+                  cfg.mode == .drive || cfg.mode == .dryRun,
+                  args.flags.contains("overlay"), args.options["text"] == nil,
+                  !args.flags.contains("live"), args.options["live-provider"] == nil, !args.flags.contains("speak"),
+                  ["off", nil].contains(args.options["tts"])
+            else { fail("owner-bound needs an isolated local brain, app capture and attended input safeguards") }
+            unsetenv(BrainLaunch.ownerTokenEnv)
+            cfg.ownerToken = token
+            cfg.confirmCountdown = 6
+        }
         if !Freefall.voiceOutput && (args.flags.contains("speak") || !["off", nil].contains(args.options["tts"])) {
             print("note: spoken replies are not in this version; --speak and --tts are ignored")
         }
@@ -63,7 +79,11 @@ enum Connect {
         }
         let s = ClientSession(config: cfg, overlay: overlay)
         let t0 = Date()
-        func log(_ m: String) { print(String(format: "[%6.2f] ", Date().timeIntervalSince(t0)) + m); fflush(stdout) }
+        func log(_ m: String) {
+            guard cfg.ownerToken == nil else { return }
+            print(String(format: "[%6.2f] ", Date().timeIntervalSince(t0)) + m)
+            fflush(stdout)
+        }
         var frames = 0
         s.events.log = { log($0.text) }
         if cfg.captureEnabled {

@@ -260,6 +260,17 @@ import Testing
         #expect(box.frames.count == 2 && box.frames[1].jpeg != Self.marker)
     }
 
+    @Test func coincidentWindowsHaveCurrentCountOnCachedHeartbeats() throws {
+        let (c, box) = try primed(privateMode: true)
+        #expect(box.frames.last?.windows == 1)
+        box.windows.append(box.windows[0])
+        try heartbeat(c)
+        #expect(box.frames.last?.windows == 2)
+        box.windows.removeLast()
+        try heartbeat(c)
+        #expect(box.frames.last?.windows == 1)
+    }
+
     @Test func privateModeFollowsItsWindowsAndStopsWithItsProcess() throws {
         let (c, box) = try primed(privateMode: true)
         box.windows = [(-200, 50, 30, 30)]

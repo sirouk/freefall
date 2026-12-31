@@ -102,7 +102,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// The last encoded frame and what it was made of. A heartbeat with equal
     /// inputs sends it again, so a quiet screen costs no encode. Capture queue only.
-    var lastEncoded: (inputs: FrameInputs, jpeg: Data, windows: Int?)?
+    var lastEncoded: (inputs: FrameInputs, jpeg: Data)?
     /// Hash of a pixel buffer's active rows, checked before the byte-for-byte
     /// comparison. Replaceable in tests to exercise hash collisions.
     var pixelDigest: (CVPixelBuffer) -> Int? = { ScreenCapturer.digest($0) }
@@ -822,7 +822,11 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
            Self.samePixels(pb, as: last.inputs.pixels) {
             // The same picture with the same masks and identical pixel bytes: nothing to encode.
             jpeg = last.jpeg
-            windows = last.windows
+            // Two coincident windows have the same masked pixels. Keep the
+            // current count so a private single-window observer can pause.
+            windows = shown.map {
+                CaptureSource.maskRects(windows: $0, mapping: Mapping(shotW: width, shotH: height, display: area)).count
+            }
             savedPixels = last.inputs.pixels
         } else {
             savedPixels = heartbeatDigest != nil ? Self.pixelRows(pb) : nil
@@ -841,7 +845,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         if let id, !boundAlive(id) { return }
         guard canSendFrames else { return }
         if let digest = heartbeatDigest, let savedPixels {
-            lastEncoded = (FrameInputs(layout: layout, digest: digest, pixels: savedPixels), jpeg, windows)
+            lastEncoded = (FrameInputs(layout: layout, digest: digest, pixels: savedPixels), jpeg)
         }
         send(jpeg, layout: layout, changed: changed, windows: windows, captured: captured)
     }

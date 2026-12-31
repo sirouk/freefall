@@ -16,7 +16,7 @@ from contextlib import aclosing, suppress
 from pathlib import Path
 from typing import TextIO
 
-from . import __version__, app_status
+from . import STEP_VERSION, __version__, app_status
 from .config import Config, ConfigError, gate_profile_notice, load_config, read_back_flags, split_spec
 from .platforms import THIS_COMPUTER
 from .redact import describe_error, redact
@@ -1831,6 +1831,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="Voice-and-screen computer-use agent for macOS and Windows",
     )
     p.add_argument("--version", action="version", version=f"freefall {__version__}")
+    p.add_argument(
+        "--step-version", action="version", version=str(STEP_VERSION), help="print the local step protocol version"
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def common(sp):

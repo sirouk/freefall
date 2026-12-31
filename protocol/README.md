@@ -94,3 +94,93 @@ can serve as the fresh observation. If no fresh screen arrives, replay stops. An
 unresolved step on a fresh screen passes the original request and progress to
 the configured planner. A denial, a stop or an uncertain acknowledgment ends
 the run. Guide never acts. Clients without this capability keep the ordinary task flow.
+
+## Guarded desktop steps
+
+A local supervisor can request one gesture against the exact image it showed
+to a person. The brain uses its existing direct-command parser, local safety
+gate, confirmation UI and WebSocket events. This adds two operations to the
+authenticated local control socket only. There is no planner, provider call,
+automatic retry or fallback to whole-screen capture in this path.
+
+### Start an attended session
+
+Check that `freefall --step-version` and `freefall-client --step-version`
+both print `1`. Package and WebSocket versions alone cannot identify support.
+Start a dedicated brain and one macOS client with a fresh, isolated home and
+the same `FREEFALL_OWNER_TOKEN` in their child environments. Generate 32 random
+bytes as 64 lowercase hex characters for each launch. The client and brain
+prove possession to each other. Keep the secret out of arguments and files.
+
+For example, the supervisor can launch these processes after selecting
+an unused loopback port and the target app's bundle identifier.
+
+```sh
+freefall serve --host 127.0.0.1 --port "$PORT" --provider fake:demo \
+  --decider local --stt off --only-named-hosted
+freefall-client connect --brain "ws://127.0.0.1:$PORT/v1/session" \
+  --target-app "$APP" --capture app --mode dry-run --owner-bound \
+  --overlay --confirmations on --interrupt-on-input yes --once 120
+```
+
+Guarded steps require exactly one target window in the private image. On
+macOS this counts the bound process's on-screen layer-zero window rectangles
+intersecting the capture. The count cannot identify a particular window,
+tab or document. Check those identities independently. For real input the person
+must explicitly consent to `--mode drive --drive-consent` instead of
+`--mode dry-run`. Keep the overlay visible, confirmations on and interruption
+on user input enabled. Esc twice stops the session's work. The macOS
+`--owner-bound` client accepts only Dry-run and Drive. Ordinary Freefall
+clients retain their existing modes.
+
+### Socket exchange
+
+On macOS connect to `~/.freefall/control-<port>.sock` under the isolated home.
+Read the separate local control token from its sibling `.token` file for
+the `token` field of every request. This token also authorizes ordinary brain
+commands. Keep it, the owner token, JPEGs, and typed text private.
+Send one newline-terminated JSON object per connection and keep both halves
+open through the newline-terminated reply. Closing the connection cancels
+pending approval. A disconnect after dispatch can leave the result unknown.
+
+```json
+{"op":"observe_step","token":"<control token>"}
+{"op":"observe_step","peek":true,"token":"<control token>"}
+{"op":"step","session":"<session>","seq":17,"sha256":"<digest>","line":"click 11 12","token":"<control token>"}
+```
+
+* `observe_step` returns `{"value": observation}`. An observation contains
+  `session`, `seq`, `target_app`, `platform`, `mode`, pixel `width` and `height`,
+  base64 `jpeg`, and the lowercase hex `sha256` of the JPEG bytes. Validate the
+  session, app and mode before displaying it. Each observation supersedes the
+  last one. A heartbeat with `peek: true` reads without changing that binding.
+* `step` takes the observed session, sequence and digest, and one canonical
+  Freefall line in image pixels. Supported gestures are `move`, `click`
+  (including `click X Y right`), `double`, `drag`, `scroll`, printable
+  `type "text"` and `press` with a single navigation key, Return, Tab, Escape,
+  Delete or Space. The native client can refuse typing when it cannot
+  verify an editable field. A step never grants permission to type into
+  a password field.
+* The brain consumes the observation before waiting for approval and
+  rechecks it immediately before dispatch. A newer identical heartbeat is
+  acceptable. Changed image bytes, a changed coordinate mapping, an old
+  stream, a privacy hold, held keys or another command invalidate the step.
+  Capture metadata must include a timestamp, a positive scale and exactly
+  one target window. A step requires one idle, verified loopback owner app.
+* A successful exchange returns `{"value":{"status":"acknowledged","visual":"changed","observation":…}}`.
+  `acknowledged` records the client response. `changed` and `unchanged` compare
+  JPEG bytes in a **newer** observation. The client must capture it strictly
+  after finishing the entire gesture. On the client clock this requires
+  `frame.captured > command.results envelope ts >= result.at`, since a drag
+  may start at `at` and finish later. This image can anchor the next gesture. The
+  comparison alone cannot establish which action caused a change or whether
+  the intended task succeeded. Without such an image, `visual` is
+  `unavailable` and `observation` is `null`.
+* Other statuses are `dry-run` (simulated), `stale` or `refused` (no dispatch),
+  and `uncertain` (an input may have occurred). Re-observe before deciding
+  what to do. Never replay an input automatically after a timeout, error,
+  lost receipt or missing visual evidence.
+* Before an app connects the brain answers `{"offline":true}`. A busy session,
+  missing frame, incomplete metadata or failed authorization returns
+  `{"error":"…"}`. Startup may wait for a fresh frame within its deadline.
+  Stop on loss of the attended session or a privacy hold.

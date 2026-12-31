@@ -44,6 +44,17 @@ import Testing
         #expect(BrainLaunch.keyAccounts.allSatisfy { BrainLaunch.isInheritedAPIKeyEnv($0) })
     }
 
+    @Test func ownerBoundClientAcceptsOnlyTheSupervisedEndpoint() {
+        let token = BrainLaunch.newOwnerToken()
+        let url = URL(string: "ws://127.0.0.1:17851/v1/session")!
+        #expect(BrainLaunch.validLocalOwner(token: token, url: url))
+        #expect(!BrainLaunch.validLocalOwner(token: "", url: url))
+        #expect(!BrainLaunch.validLocalOwner(token: String(repeating: "x", count: 64), url: url))
+        for other in ["ws://192.0.2.1:17851/v1/session", "ws://127.0.0.1:17851/v1/session?other", "ws://127.0.0.1:80/v1/session"] {
+            #expect(!BrainLaunch.validLocalOwner(token: token, url: URL(string: other)!))
+        }
+    }
+
     @Test func ownerTokenIsFreshAndOnlyInTheChildEnvironment() {
         let a = BrainLaunch.newOwnerToken(), b = BrainLaunch.newOwnerToken()
         #expect(a.count == 64 && b.count == 64 && a != b)
