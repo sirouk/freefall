@@ -190,3 +190,55 @@ pending approval. A disconnect after dispatch can leave the result unknown.
   missing frame, incomplete metadata or failed authorization returns
   `{"error":"…"}`. Startup may wait for a fresh frame within its deadline.
   Stop on loss of the attended session or a privacy hold.
+
+## Attended RustDesk guard
+
+A trusted Linux supervisor starts one `python3 -B -P -m freefall.attended`
+process per requested lease. Use Python 3.11 or later with the fork's `src`
+directory on `PYTHONPATH` and the Pillow pin from `pyproject.toml`. This private
+stdio helper uses the same gesture grammar and offline safety gate as guarded
+steps. It has no listener, display access, planner or input driver.
+
+After the operator selects the target and mode, the supervisor may start
+the empty guard while waiting for RustDesk. Never send it a picture or a
+gesture until the remote person accepts and the supervisor verifies the
+session. Close the guard on a failed connection. Exchange one UTF-8 JSON
+object per line, in order. Keep the pipes, pictures, approvals and text private.
+
+1. Send `start` once with `op`, `session` (fresh 32 lowercase hex characters),
+   `platform` (remote `windows`, `macos` or `linux`) and `mode` (`observe` or
+   `control`). Wait for `{"state":"ready"}`.
+2. Send `op: "frame"` with a strictly increasing positive `seq`, pixel
+   `width` and `height` up to 2000, a base64 `jpeg` up to 1280 KiB decoded
+   and `peek: false`. The reply includes the picture, its lowercase SHA-256
+   digest and mode (`dry-run` or `drive`). A full heartbeat uses `peek: true`
+   and preserves a review only for an identical encoding. For a control
+   review, a trusted supervisor that has independently checked continuous
+   video, unchanged raw pixels and current permissions may instead send
+   `op: "pulse"` with a new increasing `seq`, the original `frameSeq` and its
+   `sha256`. The reply echoes the new sequence and `reviewValid`. Never use a
+   timer or the agent's claim as evidence that the picture is unchanged.
+   A changed frame, a gap over three seconds or a review age of 20 seconds
+   requires a fresh observation. The boolean `reviewValid` signals whether
+   the guard still holds the control observation. Clear outstanding proposals
+   when false, even on a byte-identical heartbeat. A true value never grants
+   permission to send input or extends the original deadline.
+3. For control, send `op: "step"` with the reviewed `seq`, `sha256` and one
+   canonical `line`. Supported inputs include move, left or right click,
+   double click, drag, centered vertical scrolling in steps of 120 up to
+   1200, navigation keys, Tab, Escape, Return, Backspace (`press delete`)
+   and printable text up to 500 characters. Keep credentials out of this
+   channel. A video-only view cannot identify secure fields reliably.
+4. On `confirmation_required`, show the operator the exact proposal and
+   picture privately. For typing, verify a normal editable field. Only after
+   an independent approval, repeat that step once with `approved` equal to
+   the returned `digest`. It is the SHA-256 hex of the session, decimal
+   sequence, picture hash and line joined by LF in UTF-8. It identifies the
+   proposal. The supervisor must authenticate the operator separately and
+   never accept approval from the agent. On refusal, discard the proposal.
+5. Only `status: "ready"` provides a `verb` and `args` for one attempt.
+   Recheck the lease, session, geometry and exact current image at dispatch.
+   Collect a separate native result and a frame sampled after the gesture
+   finishes. Never retry automatically. On `stale` or `refused`, no input
+   is permitted. Close the helper on disconnect, protocol failure, stop,
+   privacy hold or an uncertain outcome.

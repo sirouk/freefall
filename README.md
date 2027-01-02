@@ -432,6 +432,8 @@ Run `freefall serve` with the app connected and the MCP server drives the app th
 
 For a supervised local integration, [guarded desktop steps](protocol/README.md#guarded-desktop-steps) bind one gesture to a private app image and return a separate input receipt and visual observation. Check `freefall --step-version` and `freefall-client --step-version` before starting. These operations use the brain's local control socket and require a connected owner app.
 
+A Linux supervisor can use the [attended RustDesk guard](protocol/README.md#attended-rustdesk-guard) to check one gesture against a remote picture. The supervisor provides the connection, human approvals, input delivery and fresh evidence. The remote computer needs only RustDesk.
+
 ## Use any model
 
 | Provider string | Uses |

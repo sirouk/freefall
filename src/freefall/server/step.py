@@ -10,33 +10,9 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .. import STEP_VERSION as STEP_VERSION
-from ..commands import Command, format_command, parse_line, quote
+from ..gesture import MAX_AGE_S, parse_gesture
 from ..platforms import resolve_platform
 from .session import NoModel
-
-# Native clients send a heartbeat even on a still picture. Don't use a
-# stalled stream, even if the person has just approved the action.
-MAX_AGE_S = 3.0
-# In particular, no clipboard chords. Text follows the client's normal
-# verified-field path and never becomes a sequence of arbitrary key codes.
-NAVIGATION_KEYS = {
-    "press " + key
-    for key in (
-        "return",
-        "tab",
-        "escape",
-        "up",
-        "down",
-        "left",
-        "right",
-        "home",
-        "end",
-        "pageup",
-        "pagedown",
-        "delete",
-        "space",
-    )
-}
 
 
 def _eligible(s) -> bool:
@@ -133,24 +109,6 @@ def _observe(s, frame, *, peek=False):
         target_app=s.target_app,
         platform=resolve_platform(s.platform),
     )
-
-
-def _line(line, frame) -> bool:
-    """Accept one direct gesture. No planner lines, held input, hidden line breaks or trailing prose."""
-    if not isinstance(line, str) or not line.isprintable() or len(line) > 4096:
-        return False
-    cmd = parse_line(line, width=frame.width, height=frame.height)
-    if not isinstance(cmd, Command):
-        return False
-    if cmd.verb == "type":
-        return cmd.args["text"].isprintable() and line == "type " + quote(cmd.args["text"])
-    if cmd.verb == "press":
-        return line in NAVIGATION_KEYS
-    if cmd.verb == "click":
-        return line in (format_command(cmd), format_command(cmd).removesuffix(" left"))
-    if cmd.verb == "scroll" and max(abs(cmd.args["dx"]), abs(cmd.args["dy"])) > 99999:
-        return False
-    return cmd.verb in ("move", "double", "drag", "scroll") and line == format_command(cmd)
 
 
 def _receipt(status, visual="unavailable", observation=None):
@@ -285,7 +243,7 @@ async def control(s, req, reader, sole_client):
         or not before.matches(s, s.ring.newest())
     ):
         return _receipt("stale")
-    if not _line(req["line"], s.ring.newest()):
+    if parse_gesture(req["line"], s.ring.newest()) is None:
         return _receipt("refused")
 
     # Mark the sequence spent before yielding. Keep watching the mapping
